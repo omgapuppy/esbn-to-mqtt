@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .captcha import build_captcha_solver
+from .captcha_budget import BudgetedCaptchaSolver
 from .config import load_options_file
 from .esbn import EsbnChallengeError, EsbnClient, EsbnError
 from .hdf import HdfParseError, parse_hdf_csv
@@ -101,10 +102,6 @@ def _record_challenge_cooldown(data_dir: Path) -> None:
 
 def _raise_if_challenge_cooldown_active(config: AppConfig, data_dir: Path) -> None:
     path = _challenge_path(data_dir)
-    if config.captcha.solver != "disabled":
-        _clear_challenge_cooldown(data_dir)
-        return
-
     challenged_at = _read_challenged_at(path)
     if challenged_at is None:
         _clear_challenge_cooldown(data_dir)
@@ -142,7 +139,13 @@ def run_once(options_path: Path, data_dir: Path) -> AppConfig:
     _raise_if_challenge_cooldown_active(config, data_dir)
     captcha_solver = build_captcha_solver(config.captcha)
     if captcha_solver is not None:
-        LOGGER.info("CAPTCHA solver configured; ESBN challenges will be submitted to 2Captcha")
+        captcha_solver = BudgetedCaptchaSolver(
+            captcha_solver,
+            data_dir / "captcha-attempts.json",
+            daily_limit=config.captcha.max_captcha_solves_per_day,
+            minimum_interval=config.poll_interval_seconds,
+        )
+        LOGGER.info("CAPTCHA solver configured with a persistent paid-attempt budget")
 
     state_path = data_dir / "state.json"
     state_exists = state_path.exists()
@@ -267,12 +270,12 @@ def _publish_offline_if_no_cached_state(config: AppConfig, data_dir: Path) -> No
     )
 
 
-def _retry_sleep_seconds(exc: Exception, config: AppConfig) -> int:
+def _retry_sleep_seconds(exc: Exception, config: AppConfig, retry_delay: int) -> int:
     if isinstance(exc, EsbnChallengeError):
         if exc.retry_after_seconds is not None:
             return exc.retry_after_seconds
         return config.poll_interval_seconds
-    return min(config.poll_interval_seconds, ERROR_RETRY_BACKOFF_SECONDS)
+    return min(config.poll_interval_seconds, retry_delay)
 
 
 def main() -> None:
@@ -282,6 +285,7 @@ def main() -> None:
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
 
+    retry_delay = ERROR_RETRY_BACKOFF_SECONDS
     while True:
         sleep_seconds = 0
         try:
@@ -289,10 +293,7 @@ def main() -> None:
         except (EsbnError, HdfParseError, MqttPublishError, RuntimeStateError) as exc:
             config = load_options_file(args.options)
             configure_logging(config.log_level)
-            if (
-                isinstance(exc, EsbnChallengeError)
-                and exc.retry_after_seconds is None
-            ):
+            if isinstance(exc, EsbnChallengeError) and exc.retry_after_seconds is None:
                 _record_challenge_cooldown(args.data_dir)
             LOGGER.error(
                 "polling cycle failed: %s",
@@ -307,8 +308,12 @@ def main() -> None:
                 )
             if args.once:
                 break
-            sleep_seconds = _retry_sleep_seconds(exc, config)
+            sleep_seconds = _retry_sleep_seconds(exc, config, retry_delay)
+            if not isinstance(exc, EsbnChallengeError):
+                retry_delay = min(config.poll_interval_seconds, retry_delay * 2)
+            LOGGER.info("polling retry scheduled in %s seconds", sleep_seconds)
         else:
+            retry_delay = ERROR_RETRY_BACKOFF_SECONDS
             if args.once:
                 break
             sleep_seconds = config.poll_interval_seconds

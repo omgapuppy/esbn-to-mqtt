@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- Back off exponentially on repeated poll failures, up to the configured poll interval.
+- Honor the verification cooldown regardless of solver configuration, and bound paid solve
+  attempts with a restart-safe rolling daily budget and a minimum interval between attempts.
+
 ## 0.5.1
 
 - Fix hourly grid import on Home Assistant OS by loading the Supervisor-provided token when the app starts. No token needs to be configured manually.
