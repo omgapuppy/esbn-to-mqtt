@@ -519,7 +519,7 @@ def test_run_once_refuses_login_during_challenge_cooldown(
     esbn_client.assert_not_called()
 
 
-def test_challenge_cooldown_is_cleared_when_captcha_solver_is_enabled(
+def test_challenge_cooldown_is_honored_when_captcha_solver_is_enabled(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -539,9 +539,10 @@ def test_challenge_cooldown_is_cleared_when_captcha_solver_is_enabled(
         Mock(return_value=datetime(2026, 5, 14, 15, 0, tzinfo=UTC)),
     )
 
-    main._raise_if_challenge_cooldown_active(config, tmp_path)
+    with pytest.raises(EsbnChallengeError, match="browser verification"):
+        main._raise_if_challenge_cooldown_active(config, tmp_path)
 
-    assert not challenge_path.exists()
+    assert challenge_path.exists()
 
 
 def test_run_once_checks_mqtt_before_esbn_challenge_cooldown(
@@ -719,4 +720,25 @@ def test_main_publishes_offline_after_malformed_cached_state(
 
     assert published_messages == [
         [build_availability_message(config.mqtt, config.mprn, online=False)]
+    ]
+
+
+def test_main_exponentially_backs_off_until_poll_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = replace(app_config(), poll_interval_hours=1)
+    failure = EsbnError("download failed")
+    sleep = Mock(side_effect=[None] * 6 + [KeyboardInterrupt])
+    monkeypatch.setattr(sys, "argv", ["prog"])
+    monkeypatch.setattr(main, "run_once", Mock(side_effect=[failure] * 5 + [config, failure]))
+    monkeypatch.setattr(main, "load_options_file", Mock(return_value=config))
+    monkeypatch.setattr(main, "configure_logging", Mock())
+    monkeypatch.setattr(main, "_publish_offline_if_no_cached_state", Mock())
+    monkeypatch.setattr(main.time, "sleep", sleep)
+
+    with pytest.raises(KeyboardInterrupt):
+        main.main()
+
+    assert [call.args[0] for call in sleep.call_args_list] == [
+        900, 1800, 3600, 3600, 3600, 3600, 900,
     ]

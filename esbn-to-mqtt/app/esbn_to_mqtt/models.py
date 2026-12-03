@@ -26,6 +26,7 @@ class CaptchaConfig:
     solver: str = "disabled"
     two_captcha_api_key: str | None = None
     two_captcha_timeout_seconds: int = 120
+    max_captcha_solves_per_day: int = 4
 
 
 @dataclass(frozen=True)

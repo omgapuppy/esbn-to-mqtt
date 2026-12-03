@@ -112,6 +112,10 @@ def _captcha_config(options: dict[str, Any]) -> CaptchaConfig:
     if timeout_seconds < 30 or timeout_seconds > 600:
         raise ConfigError("two_captcha_timeout_seconds must be between 30 and 600")
 
+    daily_limit = _optional_int(options, "max_captcha_solves_per_day", 4)
+    if not 0 <= daily_limit <= 4:
+        raise ConfigError("max_captcha_solves_per_day must be between 0 and 4")
+
     api_key = _optional_str(options, "two_captcha_api_key")
     if solver == "2captcha" and api_key is None:
         raise ConfigError("two_captcha_api_key is required when captcha_solver is 2captcha")
@@ -120,6 +124,7 @@ def _captcha_config(options: dict[str, Any]) -> CaptchaConfig:
         solver=solver,
         two_captcha_api_key=api_key,
         two_captcha_timeout_seconds=timeout_seconds,
+        max_captcha_solves_per_day=daily_limit,
     )
 
 
@@ -199,6 +204,7 @@ def load_env_config() -> AppConfig:
             "captcha_solver": os.environ.get("CAPTCHA_SOLVER", "disabled"),
             "two_captcha_api_key": os.environ.get("TWO_CAPTCHA_API_KEY"),
             "two_captcha_timeout_seconds": _env_int("TWO_CAPTCHA_TIMEOUT_SECONDS", "120"),
+            "max_captcha_solves_per_day": _env_int("MAX_CAPTCHA_SOLVES_PER_DAY", "4"),
             "tariff_enabled": _env_bool("TARIFF_ENABLED", "false"),
             "tariff_day_rate_eur_per_kwh": _env_float("TARIFF_DAY_RATE_EUR_PER_KWH", "0"),
             "tariff_night_rate_eur_per_kwh": _env_float("TARIFF_NIGHT_RATE_EUR_PER_KWH", "0"),

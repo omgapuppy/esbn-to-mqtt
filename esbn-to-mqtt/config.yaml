@@ -1,5 +1,5 @@
 name: esbn-to-mqtt
-version: "0.5.1"
+version: "0.5.2"
 slug: esbn_to_mqtt
 description: Publish ESB Networks smart meter HDF data to Home Assistant MQTT sensors
 url: https://github.com/omgapuppy/esbn-to-mqtt/tree/main/esbn-to-mqtt
@@ -26,6 +26,7 @@ options:
   mqtt_topic_prefix: esbn_to_mqtt
   captcha_solver: disabled
   two_captcha_timeout_seconds: 120
+  max_captcha_solves_per_day: 4
   tariff_enabled: false
   hourly_statistics_enabled: false
   tariff_day_rate_eur_per_kwh: 0.0
@@ -47,6 +48,7 @@ schema:
   captcha_solver: list(disabled|2captcha)
   two_captcha_api_key: password?
   two_captcha_timeout_seconds: int(30,600)
+  max_captcha_solves_per_day: int(0,4)?
   tariff_enabled: bool
   hourly_statistics_enabled: bool?
   tariff_day_rate_eur_per_kwh: float(0,)
